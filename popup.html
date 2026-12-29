@@ -723,19 +723,39 @@
 
         :root[color-scheme='dark'] {
             .messageBody, #emailContext {
-                color: black;
+                /* Pinned so a skin's inherited colour cannot displace them.
+                   These are the values BEFORE inversion: black flips to white
+                   text, and the background is compensated by the skin guard so
+                   it renders as the panel colour rather than pure black. */
+                color: black !important;
+                background-color: var(--email-body-bg, white) !important;
                 padding: 5px;
                 border-radius: 8px;
 
-                &,
-                *[style*="background-image"], *[background*="http"] {
-                    filter: invert(1)
+                /* The container itself is inverted so its own text becomes
+                   light-on-dark. */
+                & {
+                    filter: invert(1) hue-rotate(180deg)
                 }
 
-                /* Avoid stacked inversions for media nested in links. */
+                /* Elements painting a bitmap via CSS cannot be corrected from
+                   the inside (they have no child to cancel the filter), so they
+                   are exempted and keep their original colours. */
+                *[style*="background-image"], *[background*="http"] {
+                    filter: none
+                }
+
+                /* Links must NOT get their own filter: the parent already
+                   applies one, so a second inverts twice and cancels out into
+                   near-black. Colour is compensated instead (see the skin
+                   guard in addSkin, which sets the authored value). */
                 a {
-                    filter: invert(1);
-                    color: #bdd9ff;
+                    /* pre-compensated: renders as catppuccin blue #8aadf4 */
+                    color: #34579e !important;
+                }
+                a:hover {
+                    /* brighter, so hover reads as emphasis, not a colour jump */
+                    color: #004453 !important;
                 }
 
                 img,
@@ -744,17 +764,15 @@
                 svg,
                 canvas,
                 iframe {
-                    filter: invert(1);
+                    filter: invert(1) hue-rotate(180deg);
                 }
 
-                a img,
-                a picture,
-                a video,
-                a svg,
-                a canvas,
-                a iframe {
-                    filter: none;
-                }
+                /* Images nested in links must NOT be exempted.
+                   `invert(1) hue-rotate(180deg)` is exactly its own inverse, so
+                   applying it to the image cancels the container's filter and
+                   restores original colours. Setting `filter: none` here instead
+                   leaves the container's inversion in place, which is what made
+                   linked logos render with shifted hues. */
             }
 
             /* "Preview in light theme" only affects the message body, not the rest of the popup UI */

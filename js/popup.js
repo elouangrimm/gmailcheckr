@@ -36,6 +36,8 @@ var attemptedToAddSkin;
 var emailListContextMenuMail;
 var emailListContextMenuMailNode;
 var messageBodyLightPreviewActive = false;
+// when true, skins are allowed to restyle email bodies (default: off)
+var preserveSkinEmailStyles = false;
 var initialHeight = window.innerHeight;
 let aiPromptData;
 let aiPromptController;
@@ -519,7 +521,8 @@ async function getBGObjects() {
         _keyboardException_R,
         _openGmailInNewTab,
         _enableSwiping,
-        _messageBodyLightPreviewActive
+        _messageBodyLightPreviewActive,
+        _preserveSkinEmailStyles
     ] = await Promise.all([
         storage.get("accountAddingMethod"),
         storage.get("highlightDates"),
@@ -529,7 +532,8 @@ async function getBGObjects() {
         storage.get("keyboardException_R"),
         storage.get("openGmailInNewTab"),
         storage.get("enableSwiping"),
-        storage.get("messageBodyLightPreviewActive")
+        storage.get("messageBodyLightPreviewActive"),
+        storage.get("preserveSkinEmailStyles")
     ]);
 
     accountAddingMethod = _accountAddingMethod;
@@ -541,6 +545,7 @@ async function getBGObjects() {
     openGmailInNewTab = _openGmailInNewTab;
     enableSwiping = _enableSwiping;
     messageBodyLightPreviewActive = _messageBodyLightPreviewActive;
+    preserveSkinEmailStyles = !!_preserveSkinEmailStyles;
 
 	console.timeEnd("getBGObjects");
 }
@@ -6258,6 +6263,29 @@ function addSkin(skin, id) {
 	if (skin.css) {
 		css += " " + skin.css;
 	}
+
+    // By default a skin must not touch email content: HTML mail carries its own
+    // palette and overwriting it makes messages unreadable. Opt in via
+    // Options > Appearance to let the skin style message bodies too.
+    if (!preserveSkinEmailStyles) {
+        css += `
+            /* The popup pins black-on-white here because invert() flips that
+               to readable white-on-black. We must not undo that pin, only stop
+               this skin's own colours leaking in. Backgrounds stay transparent
+               so the email keeps its own, but the container gets a compensated
+               value that renders as the theme panel colour instead of pure
+               black (see --email-body-bg in popup.html). */
+            .messageBody, #emailContext {
+                background-color: var(--skin-email-body-bg) !important;
+            }
+            /* Only images lose their own background; text blocks keep theirs
+               so the email's own colour bands survive. */
+            .messageBody img, .messageBody video,
+            .messageBody svg, .messageBody canvas {
+                background-color: transparent;
+            }
+        `;
+    }
 
 	addCSS(id, css);
 

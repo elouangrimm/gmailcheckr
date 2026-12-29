@@ -2811,6 +2811,15 @@ async function initAppearanceToolbarControls() {
         });
     }
 
+    // Toggling this changes how skins are injected, so repaint the preview.
+    const $preserveEmail = byId("preserveSkinEmailStyles");
+    if ($preserveEmail && !$preserveEmail._localWired) {
+        $preserveEmail._localWired = true;
+        $preserveEmail.addEventListener("change", () => {
+            refreshSkinPreview();
+        });
+    }
+
     const $hideCount = byId("hide_count");
     if ($hideCount && !$hideCount._localWired) {
         $hideCount._localWired = true;

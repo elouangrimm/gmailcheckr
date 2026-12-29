@@ -5342,29 +5342,117 @@ function describeStorageError(error) {
     }
 }
 
-function getObjectStore(storeId, mode, key) {
-    if (wrappedDB.opened === false) {
+// ============================================================================
+// PATCH (local build): auto-reconnect IndexedDB when Chrome closes the
+// connection.
+//
+// Chrome can close the MV3 service worker's IndexedDB connection while the
+// service worker stays alive ("InvalidStateError: The database connection is
+// closing."). This block detects that, reopens the database and retries the
+// operation once, instead of failing every storage op with
+// "Corrupt browser profile" until the extension is force-reloaded.
+// ============================================================================
+
+const SETTINGS_DB_NAME = "MCP_DB";
+
+function isClosedConnectionError(error) {
+    if (!error) {
+        return false;
+    }
+    const str = ((error.message || error) + "").toLowerCase();
+    return str.includes("connection is closing")
+        || str.includes("connection closed")
+        || str.includes("db not opened")
+    ;
+}
+
+function reopenDB(storeId) {
+    console.warn("IndexedDB connection was closed by the browser, reopening it...");
+    wrappedDB.db = null;
+    wrappedDB.opened = false;
+    return wrappedDB.open(SETTINGS_DB_NAME, storeId);
+}
+
+// Runs a low-level indexedDB operation. If the browser closed our connection
+// ("InvalidStateError: The database connection is closing"), transparently
+// reopens the database and retries the operation once.
+async function runDBOperation(storeId, mode, operation, key) {
+    // If the database hasn't been opened yet (early calls before storage.init
+    // completes), wait for the normal init instead of erroring out.
+    if (typeof storage != "undefined" && storage && !storage.loaded) {
+        try {
+            await storage.init("runDBOperation");
+        } catch (error) {
+            // init failed: let attempt() below surface the real error
+        }
+    }
+
+    function attempt() {
+        return new Promise((resolve, reject) => {
+            let store;
+            try {
+                store = getObjectStore(storeId, mode, key, reject);
+            } catch (error) {
+                reject(error);
+                return;
+            }
+            try {
+                operation(store, resolve, reject);
+            } catch (error) {
+                reject(error);
+            }
+        });
+    }
+
+    return attempt().catch(async error => {
+        if (isClosedConnectionError(error)) {
+            console.warn("IndexedDB connection was closed, retrying operation after reopen", error);
+            try {
+                await reopenDB(storeId);
+            } catch (reopenError) {
+                throwDBError(reopenError);
+            }
+            return attempt().catch(retryError => {
+                throwDBError(retryError);
+            });
+        } else {
+            throw error;
+        }
+    });
+}
+
+function getObjectStore(storeId, mode, key, onError) {
+    if (wrappedDB.opened === false || !wrappedDB.db) {
         throw Error("DB not opened - try reinstalling");
     } else {
         let trans;
         try {
             // using relaxed - might have fixed slow issue and maybe corrupt issue: https://jasonsavard.com/forum/discussion/6104/slow-popup-window/p4
             trans = wrappedDB.db.transaction([storeId], mode, {durability: "relaxed"});
-			trans.onabort = function(e) {
-                if (e.target.error == "QuotaExceededError") {
-                    throw Error("Quota exceeded: Try clearing space on your drive.");
-                } else if (e.target.error == "NotFoundError") { /* https://developer.chrome.com/blog/chrome-130-beta?hl=en#improved_error_reporting_in_indexeddb_for_large_value_read_failures */
-                    throw Error(`Object store not found: ${key} - try reinstalling`);
-                } else if (e.target.error == "UnknownError") {
-                    /*  Not sure but this could fall into the UnknownError: Failed to read large IndexedDB value, but should be caught by NotFoundError above
-                        Another reason: The operation failed for reasons unrelated to the database itself and not covered by any other error code
-                    */
-                    throw Error(`Unknown indexedDB error: ${key} - try reinstalling`);
+            trans.onabort = function(e) {
+                const error = e.target.error;
+                let niceError;
+                if (error?.name == "QuotaExceededError") {
+                    niceError = Error("Quota exceeded: Try clearing space on your drive.");
+                } else if (error?.name == "NotFoundError") { /* https://developer.chrome.com/blog/chrome-130-beta?hl=en#improved_error_reporting_in_indexeddb_for_large_value_read_failures */
+                    niceError = Error(`Object store not found: ${key} - try reinstalling`);
+                } else if (error?.name == "UnknownError") {
+                    niceError = Error(`Unknown indexedDB error: ${key} - try reinstalling`);
                 } else {
-                    throw Error(`Trans abort: ${key} ${e.target.error}`);
+                    niceError = Error(`Trans abort: ${key} ${error}`);
                 }
-			};
+                if (onError) {
+                    onError(niceError);
+                } else {
+                    logError(niceError);
+                }
+            };
         } catch (error) {
+            if (isClosedConnectionError(error)) {
+                // let runDBOperation reopen the database and retry
+                error.retriableDBConnectionError = true;
+                throw error;
+            }
             throwDBError(error);
         }
         return trans.objectStore(storeId);
@@ -5448,8 +5536,7 @@ wrappedDB.open = function(dbName, storeId, version) {
 }
 
 wrappedDB.putObject = function(storeId, key, value) {
-	return new Promise((resolve, reject) => {
-        const store = getObjectStore(storeId, "readwrite");
+    return runDBOperation(storeId, "readwrite", (store, resolve, reject) => {
         const request = store.put({
             "key": key,
             "value": value
@@ -5463,12 +5550,11 @@ wrappedDB.putObject = function(storeId, key, value) {
             logError(error);
             reject(error);
         };
-    });
+    }, key);
 };
 
 wrappedDB.deleteSetting = function(storeId, key) {
-	return new Promise((resolve, reject) => {
-        const store = getObjectStore(storeId, "readwrite");
+    return runDBOperation(storeId, "readwrite", (store, resolve, reject) => {
         const request = store.delete(key);
         request.onsuccess = async function(e) {
             await wrappedDB.syncExternally(key);
@@ -5479,21 +5565,19 @@ wrappedDB.deleteSetting = function(storeId, key) {
             logError(error);
             reject(error);
         };
-	});
+    }, key);
 };
 
 wrappedDB.readAllObjects = function(storeId) {
-	return new Promise((resolve, reject) => {
-        const store = getObjectStore(storeId, "readonly", "readAllObjects");
+    return runDBOperation(storeId, "readonly", (store, resolve, reject) => {
         store.getAll().onsuccess = function(event) {
             resolve(event.target.result);
         };
-	});
+    }, "readAllObjects");
 };
 
 wrappedDB.readObject = function(storeId, key) {
-	return new Promise((resolve, reject) => {
-        const store = getObjectStore(storeId, "readonly", key);
+    return runDBOperation(storeId, "readonly", (store, resolve, reject) => {
         const request = store.get(key);
         request.onsuccess = function(e) {
             if (this.result) {
@@ -5507,7 +5591,7 @@ wrappedDB.readObject = function(storeId, key) {
             logError(error);
             reject(error);
         };
-	});
+    }, key);
 };
 
 function serializeForChromeStorage(value) {
@@ -5683,8 +5767,7 @@ function IndexedDBStorage() {
 
         that.clearCache();
 
-        await new Promise((resolve, reject) => {
-            const store = getObjectStore(storeId, "readwrite");
+        await runDBOperation(storeId, "readwrite", (store, resolve, reject) => {
             const request = store.clear();
             request.onsuccess = function() {
                 console.log("All items cleared from storage");

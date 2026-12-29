@@ -27,7 +27,16 @@
     --ctp-mantle: #292c3c;
     --ctp-crust: #232634;
 
-    /* REVISED MAPPING: Darker Background (Crust/Mantle), Lighter Foreground (Base/Surface) */
+    
+/* links */
+a,
+.message a,
+.message a > span[style *= 'color'] {
+    color: var(--accent-color) !important;
+    text-decoration: none;
+}
+
+/* REVISED MAPPING: Darker Background (Crust/Mantle), Lighter Foreground (Base/Surface) */
     
     /* Main Background: Crust (Darkest) */
     --primary-background-color: var(--ctp-crust); 
@@ -52,6 +61,9 @@
     
     --icons: var(--ctp-blue); /* Icons in blue for visibility */
     --line-color: var(--ctp-surface0);
+    /* Pre-compensated: the popup's invert() makes this render as the
+       panel colour #303446 instead of pure black. */
+    --skin-email-body-bg: #c6cadc;
 }
 
 /* --- GENERAL --- */
@@ -66,20 +78,24 @@ paper-icon-item {
     background-color: var(--primary-background-color) !important;
 }
 
-/* invert text colors for messageBody override */
+/* Email bodies keep their own styling; see catppuccin-macchiato.css for notes. */
+.messageBody,
 .messageBody * {
-    color: var(--primary-text-color) !important;
+    color: inherit !important;
+    background-color: transparent !important;
 }
 
-/* links */
-a,
-.message a,
-.message a > span[style *= 'color'] {
-    color: var(--accent-color) !important;
-    text-decoration: none;
+
+.messageBody img,
+.messageBody video,
+.messageBody svg,
+.messageBody canvas {
+    background-color: transparent !important;
 }
 
-.message a:hover {
+/* hover accent for UI links; the .messageBody rule below overrides it for
+   links inside an email */
+a:hover {
     color: var(--ctp-sky) !important;
 }
 

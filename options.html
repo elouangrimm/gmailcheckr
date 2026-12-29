@@ -364,6 +364,16 @@
             margin: 0 0 12px;
         }
 
+        .appearance-email-row {
+            margin-top: 22px;
+            padding-top: 18px;
+            border-top: 1px solid var(--separator-color);
+        }
+
+        .appearance-email-row .options-hint {
+            max-width: 46ch;
+        }
+
         .appearance-badge-row {
             display: flex;
             align-items: center;
@@ -1501,6 +1511,18 @@
                             <legend msg="unreadMailCountColor">Unread mail count color</legend>
                             <span id="sample-unread-count" style="margin-inline: 10px;border:1px solid #444;font-size:0.7em;color:black;border-width:1px;padding:0 4px;border-radius:3px">2</span> <j-button id="unread-count-background-color" icon="format-color-fill" class="raised"></j-button>
                         </fieldset>
+                    </div>
+
+                    <div class="appearance-email-row">
+                        <label>
+                            <input type="checkbox" id="preserveSkinEmailStyles" indexdb-storage="preserveSkinEmailStyles">
+                            <span>Preserve skin styling in emails</span>
+                        </label>
+                        <p class="options-hint">
+                            Off by default. HTML emails bring their own colours, and restyling them can
+                            make text unreadable. Turn this on only if you want the theme applied to
+                            message bodies as well.
+                        </p>
                     </div>
                 </div>
 

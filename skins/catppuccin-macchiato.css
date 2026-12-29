@@ -52,6 +52,9 @@
     
     --icons: var(--ctp-blue); /* Icons in blue for visibility */
     --line-color: var(--ctp-surface0);
+    /* Pre-compensated: the popup's invert() makes this render as the
+       panel colour #24273a instead of pure black. */
+    --skin-email-body-bg: #d4d7ea;
 }
 
 /* --- GENERAL --- */
@@ -66,20 +69,42 @@ paper-icon-item {
     background-color: var(--primary-background-color) !important;
 }
 
-/* invert text colors for messageBody override */
-.messageBody * {
-    color: var(--primary-text-color) !important;
-}
+/* Email content is intentionally NOT restyled.
+   An HTML email brings its own palette, and forcing --primary-text-color onto
+   every descendant overwrote it, producing unreadable output (dark text on
+   dark imagery, brown text on light blocks). The popup already handles dark
+   reading with a scoped invert() on .messageBody; a skin must not fight it.
 
-/* links */
-a,
-.message a,
-.message a > span[style *= 'color'] {
+   Opt in with "Preserve skin styling in emails" in Options > Appearance. */
+
+/* links (UI chrome). Email-body links are excluded below. */
+a {
     color: var(--accent-color) !important;
     text-decoration: none;
 }
 
-.message a:hover {
+/* Email bodies are left to the popup's own styling. The global `body` rule
+   above sets colour and background, and both inherit into the message; these
+   rules hand that control back. */
+.messageBody,
+.messageBody * {
+    color: inherit !important;
+    background-color: transparent !important;
+}
+
+
+/* Images keep their own presentation regardless. */
+.messageBody img,
+.messageBody video,
+.messageBody svg,
+.messageBody canvas {
+    background-color: transparent !important;
+}
+
+
+/* hover accent for UI links; the .messageBody rule below overrides it for
+   links inside an email */
+a:hover {
     color: var(--ctp-sky) !important;
 }
 
